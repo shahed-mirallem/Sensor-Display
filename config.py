@@ -1,0 +1,8 @@
+COM_PORT = "COM12"
+BAUD_RATE = 115200
+SCREEN_WIDTH = 1920
+SCREEN_HEIGHT = 1080
+FULLSCREEN = True
+MEDIA_FOLDER = "media"
+
+SERIAL_RECONNECT_DELAY = 5  # seconds between reconnect attempts
