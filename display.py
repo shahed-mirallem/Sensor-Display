@@ -1,8 +1,8 @@
 import os
 import logging
 import pygame
-import vlc
-from config import SCREEN_WIDTH, SCREEN_HEIGHT, FULLSCREEN
+from ffpyplayer.player import MediaPlayer
+from config import FULLSCREEN
 
 logger = logging.getLogger(__name__)
 
@@ -10,8 +10,6 @@ logger = logging.getLogger(__name__)
 class DisplayEngine:
     def __init__(self):
         self._screen = None
-        self._player = None
-        self._vlc_instance = None
         self._interrupt_flag = False
 
     def init(self):
@@ -20,19 +18,7 @@ class DisplayEngine:
         self._screen = pygame.display.set_mode((0, 0), flags)
         pygame.display.set_caption("Sensor Display")
         pygame.mouse.set_visible(False)
-
-        try:
-            self._vlc_instance = vlc.Instance("--no-xlib", "--quiet")
-        except Exception as e:
-            logger.error(f"VLC init failed: {e}. Is VLC installed? Download from https://www.videolan.org/")
-            raise
-
         logger.info("Display engine initialized")
-
-    def get_window_handle(self):
-        import ctypes
-        info = pygame.display.get_wm_info()
-        return info.get("window", 0)
 
     def show_image(self, path):
         if not os.path.exists(path):
@@ -41,16 +27,11 @@ class DisplayEngine:
         try:
             w, h = self._screen.get_size()
             raw = pygame.image.load(path).convert()
-            img_w, img_h = raw.get_size()
-
-            # Cover mode: scale so image fills screen, crop if needed
-            scale = max(w / img_w, h / img_h)
-            new_w = int(img_w * scale)
-            new_h = int(img_h * scale)
-            scaled = pygame.transform.smoothscale(raw, (new_w, new_h))
-
-            x = (w - new_w) // 2
-            y = (h - new_h) // 2
+            iw, ih = raw.get_size()
+            scale = max(w / iw, h / ih)
+            nw, nh = int(iw * scale), int(ih * scale)
+            scaled = pygame.transform.smoothscale(raw, (nw, nh))
+            x, y = (w - nw) // 2, (h - nh) // 2
             self._screen.fill((0, 0, 0))
             self._screen.blit(scaled, (x, y))
             pygame.display.flip()
@@ -63,50 +44,56 @@ class DisplayEngine:
             return
 
         self._interrupt_flag = False
+        player = None
 
         try:
-            media = self._vlc_instance.media_new(path)
-            self._player = self._vlc_instance.media_player_new()
-            self._player.set_media(media)
-
-            hwnd = self.get_window_handle()
-            if hwnd:
-                self._player.set_hwnd(hwnd)
-
-            w, h = self._screen.get_size()
-            self._player.video_set_scale(0)  # auto-fit
-
-            self._player.play()
-
+            player = MediaPlayer(path)
+            sw, sh = self._screen.get_size()
             clock = pygame.time.Clock()
+
             while True:
-                state = self._player.get_state()
-                if state in (vlc.State.Ended, vlc.State.Error, vlc.State.Stopped):
-                    break
-                if interruptible and self._interrupt_flag:
-                    break
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
-                        self._player.stop()
                         raise SystemExit
                     if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                        self._player.stop()
                         raise SystemExit
-                clock.tick(30)
 
-            self._player.stop()
-            self._player.release()
-            self._player = None
+                if interruptible and self._interrupt_flag:
+                    break
+
+                frame, val = player.get_frame()
+
+                if val == "eof":
+                    break
+
+                if frame is not None:
+                    image, pts = frame
+                    vw, vh = image.get_size()
+                    img_bytes = bytes(image.to_bytearray()[0])
+                    surface = pygame.image.frombuffer(img_bytes, (vw, vh), "RGB")
+                    scale = max(sw / vw, sh / vh)
+                    nw, nh = int(vw * scale), int(vh * scale)
+                    scaled = pygame.transform.smoothscale(surface, (nw, nh))
+                    x, y = (sw - nw) // 2, (sh - nh) // 2
+                    self._screen.fill((0, 0, 0))
+                    self._screen.blit(scaled, (x, y))
+                    pygame.display.flip()
+
+                if isinstance(val, float) and val > 0:
+                    pygame.time.wait(min(int(val * 1000), 50))
+
+                clock.tick(60)
 
         except SystemExit:
             raise
         except Exception as e:
             logger.error(f"Video playback error for {path}: {e}")
+        finally:
+            if player:
+                player.close_player()
 
     def stop_video(self):
         self._interrupt_flag = True
-        if self._player:
-            self._player.stop()
 
     def pump_events(self):
         for event in pygame.event.get():
@@ -124,8 +111,16 @@ class DisplayEngine:
         self._screen.blit(text, rect)
         pygame.display.flip()
 
+    def show_overlay(self, message, color=(255, 220, 0)):
+        font = pygame.font.SysFont("Arial", 24)
+        surf = font.render(message, True, color)
+        pad_x, pad_y = 12, 6
+        bg = pygame.Surface((surf.get_width() + pad_x * 2, surf.get_height() + pad_y * 2))
+        bg.set_alpha(180)
+        bg.fill((0, 0, 0))
+        self._screen.blit(bg, (10, 10))
+        self._screen.blit(surf, (10 + pad_x, 10 + pad_y))
+        pygame.display.flip()
+
     def quit(self):
-        if self._player:
-            self._player.stop()
-            self._player.release()
         pygame.quit()

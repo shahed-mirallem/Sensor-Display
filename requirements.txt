@@ -1,4 +1,4 @@
-pygame==2.5.2
-python-vlc==3.0.20123
-pyserial==3.5
-pyinstaller==6.3.0
+pygame>=2.6.0
+ffpyplayer>=4.3.5
+pyserial>=3.5
+pyinstaller>=6.3.0

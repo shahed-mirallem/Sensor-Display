@@ -1,13 +1,21 @@
 import logging
 import sys
+import os
 from display import DisplayEngine
 from sensor import SensorReader
 from state_machine import StateMachine
+
+_BASE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+_LOG_FILE = os.path.join(_BASE, "sensor_display.log")
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     datefmt="%H:%M:%S",
+    handlers=[
+        logging.FileHandler(_LOG_FILE, encoding="utf-8"),
+        logging.StreamHandler(sys.stdout),
+    ],
 )
 logger = logging.getLogger(__name__)
 

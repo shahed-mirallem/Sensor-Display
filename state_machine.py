@@ -1,7 +1,7 @@
 import os
+import time
 import logging
-from datetime import datetime
-from config import MEDIA_FOLDER
+from config import MEDIA_FOLDER, COM_PORT
 
 logger = logging.getLogger(__name__)
 
@@ -17,8 +17,7 @@ CLOSING_VID = os.path.join(MEDIA_FOLDER, "closing.mp4")
 
 
 def _log_transition(from_state, to_state, trigger):
-    ts = datetime.now().strftime("%H:%M:%S")
-    print(f"[{ts}] STATE: {from_state} → {to_state} (trigger: {trigger})")
+    logger.info(f"STATE: {from_state} → {to_state}  (trigger: {trigger})")
 
 
 class StateMachine:
@@ -31,31 +30,52 @@ class StateMachine:
         self._display.show_image(PIC1)
         logger.info("State machine started in IDLE")
 
+        last_signal = 0
+        last_connected = None
+        last_overlay_signal = None
+
         while True:
             self._display.pump_events()
-
             signal = self._sensor.get_signal()
+            connected = self._sensor.is_connected()
+
+            rising = signal == 1 and last_signal == 0   # 0 → 1: person arrived
+            falling = signal == 0 and last_signal == 1  # 1 → 0: person left
+
+            # Show sensor connection status + live signal on idle screen
+            if self._state == IDLE and (connected != last_connected or signal != last_overlay_signal):
+                self._display.show_image(PIC1)
+                if connected:
+                    self._display.show_overlay(f"Sensor: COM9  |  Signal: {signal}")
+                else:
+                    self._display.show_overlay(f"Waiting for sensor on {COM_PORT}...")
+                last_connected = connected
+                last_overlay_signal = signal
 
             if self._state == IDLE:
-                if signal == 1:
+                if rising:
                     self._transition(IDLE, OPENING, "person detected")
                     self._display.play_video(OPENING_VID, interruptible=False)
                     self._display.show_image(PIC2)
                     self._transition(OPENING, SHOWING, "video ended")
+                    self._sensor.reset_signal_timeout()  # fresh 5s window while showing pic2
+                    signal = 1
 
             elif self._state == SHOWING:
-                if signal == 1:
-                    # Person detected again while showing pic2 — restart opening
+                if falling:
+                    self._transition(SHOWING, CLOSING, "person left")
+                    self._play_closing_interruptible()
+                    signal = self._sensor.get_signal()
+                elif rising:
                     self._transition(SHOWING, OPENING, "person detected again")
                     self._display.play_video(OPENING_VID, interruptible=False)
                     self._display.show_image(PIC2)
                     self._transition(OPENING, SHOWING, "video ended")
-                elif signal == 0:
-                    self._transition(SHOWING, CLOSING, "person left")
-                    # Closing video IS interruptible
-                    self._play_closing_interruptible()
+                    self._sensor.reset_signal_timeout()  # fresh 5s window while showing pic2
+                    signal = 1
 
-            # IDLE and OPENING are handled inline above; pump events keeps UI alive
+            last_signal = signal
+            time.sleep(0.05)
 
     def _play_closing_interruptible(self):
         import threading
@@ -69,7 +89,6 @@ class StateMachine:
                     interrupted.set()
                     self._display.stop_video()
                     return
-                import time
                 time.sleep(0.05)
 
         monitor_thread = threading.Thread(target=_monitor, daemon=True)
