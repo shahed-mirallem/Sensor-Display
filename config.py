@@ -57,6 +57,7 @@ def _load():
             "height":            str(sec["h"]),
             "floor_monitor":     "1",   # index into MONITORS list
             "status_monitor":    "0",
+            "mode":              "dual",  # "single" = 1 pic + 1 video, "dual" = 2 pics + 2 videos
         }
         with open(_SETTINGS_FILE, "w") as f:
             cfg.write(f)
@@ -78,3 +79,7 @@ _status_idx = int(_cfg.get("display", "status_monitor", fallback="0"))
 
 FLOOR_MONITOR  = MONITORS[_floor_idx]  if _floor_idx  < len(MONITORS) else MONITORS[-1]
 STATUS_MONITOR = MONITORS[_status_idx] if _status_idx < len(MONITORS) else MONITORS[0]
+
+DISPLAY_MODE = _cfg.get("display", "mode", fallback="dual").strip().lower()
+if DISPLAY_MODE not in ("single", "dual"):
+    DISPLAY_MODE = "dual"
