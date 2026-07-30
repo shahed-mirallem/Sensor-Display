@@ -1,10 +1,12 @@
 # Sensor-Triggered Display System
 
-A fullscreen Windows display application that reacts to an ESP32-C3 ultrasonic sensor over USB serial. Shows images and plays videos based on whether a person is detected.
+A fullscreen Windows display application that reacts to a sensor over USB serial. Shows images and plays videos based on whether a person is detected.
 
 ## How It Works
 
-Videos always play to their natural end — they are never cut short by a sensor change mid-playback. The sensor is only checked once a video finishes, to decide what happens next.
+The app has two display modes, chosen in `settings.ini`. Videos always play to their natural end — they are never cut short by a sensor change mid-playback. The sensor is only checked once a video finishes, to decide what happens next.
+
+### Dual mode (`mode = dual`) — 2 pictures + 2 videos
 
 | State | Display | Trigger to leave |
 |---|---|---|
@@ -13,14 +15,21 @@ Videos always play to their natural end — they are never cut short by a sensor
 | SHOWING | `pic2` | Person leaves → play closing video |
 | CLOSING | `closing` video | Video ends: nobody present → back to IDLE; person present → play opening video again |
 
+### Single mode (`mode = single`) — 1 picture + 1 video
+
+| State | Display | Trigger to leave |
+|---|---|---|
+| IDLE | `pic1` | Person detected → play video |
+| PLAYING | `opening` video | Video ends → back to IDLE (pic1), regardless of current sensor state |
+
 Press **Escape** to quit the app.
 
 A separate **operator status window** shows the current state, sensor connection status, live signal value, and a scrolling event log — useful for keeping an eye on things while testing.
 
 ## Hardware Requirements
 
-- ESP32-C3 SuperMini (or similar) connected via USB serial
-- Sensor sends `1` (person detected) or `0` (person left) as plain text lines
+- A sensor (e.g. ESP32-based ultrasonic/PIR module) connected via USB serial
+- Sends `1` (person detected) or `0` (person left) as plain text lines over serial
 
 ## Software Requirements
 
@@ -55,11 +64,13 @@ width = 1920
 height = 1080
 floor_monitor = 1
 status_monitor = 0
+mode = dual
 ```
 
 - `com_port` / `baud_rate` — serial connection to the sensor
 - `signal_timeout` — seconds without a `1` before the app treats the signal as `0`
 - `floor_monitor` / `status_monitor` — indexes into the detected monitor list; the fullscreen display goes on `floor_monitor`, the operator status window on `status_monitor`
+- `mode` — `single` or `dual` (see [How It Works](#how-it-works)); anything else falls back to `dual`
 
 ## Media Files
 
@@ -68,12 +79,14 @@ Create a `media/` folder in the project directory (or next to the `.exe`) with:
 ```
 media/
 ├── pic1.png       # Idle image (shown when no one is around)
-├── pic2.png       # Content image (shown after opening video)
+├── pic2.png       # Content image (dual mode only, shown after opening video)
 ├── opening.mp4    # Plays when person is detected
-└── closing.mp4    # Plays when person leaves
+└── closing.mp4    # Plays when person leaves (dual mode only)
 ```
 
 Image formats: `.png`, `.jpg`, `.jpeg`, `.bmp`. Video formats: `.mp4`, `.avi`, `.mov`, `.mkv`.
+
+In `single` mode, `pic2` and `closing` are not used.
 
 ## Running the App
 

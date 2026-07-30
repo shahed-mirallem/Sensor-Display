@@ -2,7 +2,7 @@ import os
 import time
 import threading
 import logging
-from config import MEDIA_FOLDER
+from config import MEDIA_FOLDER, DISPLAY_MODE
 
 logger = logging.getLogger(__name__)
 
@@ -10,6 +10,7 @@ IDLE    = "IDLE"
 OPENING = "OPENING"
 SHOWING = "SHOWING"
 CLOSING = "CLOSING"
+PLAYING = "PLAYING"
 
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp")
 VIDEO_EXTS = (".mp4", ".avi", ".mov", ".mkv")
@@ -29,18 +30,51 @@ OPENING_VID = _find("opening", VIDEO_EXTS)
 CLOSING_VID = _find("closing", VIDEO_EXTS)
 
 
-class StateMachine:
+class _BaseStateMachine:
     def __init__(self, display, sensor, status=None):
         self._display = display
         self._sensor  = sensor
         self._status  = status
         self._state   = IDLE
 
-    # ── Main loop ─────────────────────────────────────────────────────────────
+    # ── Video helper ──────────────────────────────────────────────────────────
+
+    def _play_full(self, path):
+        """Play a video to its natural end, keeping the status window updated."""
+        done = threading.Event()
+
+        def _watch():
+            while not done.is_set():
+                if self._status:
+                    self._status.update(self._state, self._sensor.get_signal(), self._sensor.is_connected())
+                time.sleep(0.2)
+
+        t = threading.Thread(target=_watch, daemon=True)
+        t.start()
+        self._display.play_video(path)
+        done.set()
+        t.join(timeout=1)
+
+    # ── Helpers ───────────────────────────────────────────────────────────────
+
+    def _transition(self, from_state, to_state, trigger):
+        logger.info(f"STATE: {from_state} → {to_state}  (trigger: {trigger})")
+        self._state = to_state
+        if self._status:
+            self._status.log_event(f"{from_state} → {to_state}  [{trigger}]", tag="state")
+            self._status.update(to_state, self._sensor.get_signal(), self._sensor.is_connected())
+
+    def _notify(self, state, signal, connected):
+        if self._status:
+            self._status.update(state, signal, connected)
+
+
+class DualStateMachine(_BaseStateMachine):
+    """2 pics + 2 videos: IDLE(pic1) → OPENING → SHOWING(pic2) → CLOSING → IDLE(pic1)."""
 
     def run(self):
         self._display.show_image(PIC1)
-        logger.info("State machine started in IDLE")
+        logger.info("State machine started in IDLE (dual mode)")
         self._notify(IDLE, 0, False)
 
         last_signal = 0
@@ -73,8 +107,6 @@ class StateMachine:
 
             last_signal = signal
             time.sleep(0.05)
-
-    # ── Cycle engine ──────────────────────────────────────────────────────────
 
     def _run_cycle(self, opening_first):
         """
@@ -115,33 +147,39 @@ class StateMachine:
                 return SHOWING
             self._transition(OPENING, CLOSING, "person left during opening")
 
-    # ── Video helper ──────────────────────────────────────────────────────────
 
-    def _play_full(self, path):
-        """Play a video to its natural end, keeping the status window updated."""
-        done = threading.Event()
+class SingleStateMachine(_BaseStateMachine):
+    """1 pic + 1 video: IDLE(pic1) → PLAYING(video) → IDLE(pic1)."""
 
-        def _watch():
-            while not done.is_set():
-                if self._status:
-                    self._status.update(self._state, self._sensor.get_signal(), self._sensor.is_connected())
-                time.sleep(0.2)
+    def run(self):
+        self._display.show_image(PIC1)
+        logger.info("State machine started in IDLE (single mode)")
+        self._notify(IDLE, 0, False)
 
-        t = threading.Thread(target=_watch, daemon=True)
-        t.start()
-        self._display.play_video(path)
-        done.set()
-        t.join(timeout=1)
+        last_signal = 0
 
-    # ── Helpers ───────────────────────────────────────────────────────────────
+        while True:
+            self._display.pump_events()
+            signal    = self._sensor.get_signal()
+            connected = self._sensor.is_connected()
 
-    def _transition(self, from_state, to_state, trigger):
-        logger.info(f"STATE: {from_state} → {to_state}  (trigger: {trigger})")
-        self._state = to_state
-        if self._status:
-            self._status.log_event(f"{from_state} → {to_state}  [{trigger}]", tag="state")
-            self._status.update(to_state, self._sensor.get_signal(), self._sensor.is_connected())
+            rising = signal == 1 and last_signal == 0
 
-    def _notify(self, state, signal, connected):
-        if self._status:
-            self._status.update(state, signal, connected)
+            if self._status:
+                self._status.update(self._state, signal, connected)
+
+            if self._state == IDLE and rising:
+                self._transition(IDLE, PLAYING, "person detected")
+                self._play_full(OPENING_VID)
+                self._display.show_image(PIC1)
+                self._transition(PLAYING, IDLE, "video complete")
+                signal = self._sensor.get_signal()
+
+            last_signal = signal
+            time.sleep(0.05)
+
+
+def create_state_machine(display, sensor, status=None):
+    if DISPLAY_MODE == "single":
+        return SingleStateMachine(display, sensor, status)
+    return DualStateMachine(display, sensor, status)

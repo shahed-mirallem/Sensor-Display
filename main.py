@@ -3,7 +3,7 @@ import sys
 import os
 from display import DisplayEngine
 from sensor import SensorReader
-from state_machine import StateMachine
+from state_machine import create_state_machine
 from status_window import StatusWindow
 from config import STATUS_MONITOR
 
@@ -42,7 +42,7 @@ def main():
         height=STATUS_MONITOR["h"],
     )
 
-    machine = StateMachine(display, sensor, status)
+    machine = create_state_machine(display, sensor, status)
 
     try:
         machine.run()

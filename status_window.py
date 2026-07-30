@@ -7,6 +7,7 @@ STATE_COLORS = {
     "OPENING": "#f59e0b",
     "SHOWING": "#10b981",
     "CLOSING": "#ef4444",
+    "PLAYING": "#f59e0b",
 }
 
 
