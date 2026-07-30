@@ -7,9 +7,7 @@ from config import MEDIA_FOLDER
 logger = logging.getLogger(__name__)
 
 IDLE    = "IDLE"
-OPENING = "OPENING"
-SHOWING = "SHOWING"
-CLOSING = "CLOSING"
+PLAYING = "PLAYING"
 
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp")
 VIDEO_EXTS = (".mp4", ".avi", ".mov", ".mkv")
@@ -23,10 +21,8 @@ def _find(name, extensions):
     return os.path.join(MEDIA_FOLDER, name + extensions[0])
 
 
-PIC1        = _find("pic1",    IMAGE_EXTS)
-PIC2        = _find("pic2",    IMAGE_EXTS)
-OPENING_VID = _find("opening", VIDEO_EXTS)
-CLOSING_VID = _find("closing", VIDEO_EXTS)
+PIC1  = _find("pic1",    IMAGE_EXTS)
+VIDEO = _find("opening", VIDEO_EXTS)
 
 
 class StateMachine:
@@ -50,70 +46,20 @@ class StateMachine:
             signal    = self._sensor.get_signal()
             connected = self._sensor.is_connected()
 
-            rising  = signal == 1 and last_signal == 0
-            falling = signal == 0 and last_signal == 1
+            rising = signal == 1 and last_signal == 0
 
             if self._status:
                 self._status.update(self._state, signal, connected)
 
-            if self._state == IDLE:
-                if rising:
-                    self._transition(IDLE, OPENING, "person detected")
-                    self._state = self._run_cycle(opening_first=True)
-                    signal = 1 if self._state == SHOWING else 0
-
-            elif self._state == SHOWING:
-                if falling:
-                    self._transition(SHOWING, CLOSING, "person left")
-                    self._state = self._run_cycle(opening_first=False)
-                    signal = 1 if self._state == SHOWING else 0
-                elif rising:
-                    self._sensor.reset_signal_timeout()
-                    signal = 1
+            if self._state == IDLE and rising:
+                self._transition(IDLE, PLAYING, "person detected")
+                self._play_full(VIDEO)
+                self._display.show_image(PIC1)
+                self._transition(PLAYING, IDLE, "video complete")
+                signal = self._sensor.get_signal()
 
             last_signal = signal
             time.sleep(0.05)
-
-    # ── Cycle engine ──────────────────────────────────────────────────────────
-
-    def _run_cycle(self, opening_first):
-        """
-        Drive OPENING and CLOSING videos until a stable end state is reached.
-        Every video always plays to its natural end — never cut short — and
-        the sensor is only consulted once playback finishes to decide what's next.
-
-        opening_first=True  → currently in OPENING (triggered from IDLE)
-        opening_first=False → currently in CLOSING (triggered from SHOWING)
-
-        Returns SHOWING if the cycle ended with the person still present.
-        Returns IDLE    if the cycle ended with nobody on screen.
-        """
-        if opening_first:
-            self._play_full(OPENING_VID)
-            if self._sensor.get_signal() == 1:
-                self._display.show_image(PIC2)
-                self._transition(OPENING, SHOWING, "opening complete")
-                self._sensor.reset_signal_timeout()
-                return SHOWING
-            # Person had left by the time opening finished → play closing
-            self._transition(OPENING, CLOSING, "person left during opening")
-
-        while True:
-            self._play_full(CLOSING_VID)
-            if self._sensor.get_signal() == 0:
-                self._display.show_image(PIC1)
-                self._transition(CLOSING, IDLE, "closing complete")
-                return IDLE
-
-            # Person had returned by the time closing finished → play opening
-            self._transition(CLOSING, OPENING, "person present after closing")
-            self._play_full(OPENING_VID)
-            if self._sensor.get_signal() == 1:
-                self._display.show_image(PIC2)
-                self._transition(OPENING, SHOWING, "opening complete")
-                self._sensor.reset_signal_timeout()
-                return SHOWING
-            self._transition(OPENING, CLOSING, "person left during opening")
 
     # ── Video helper ──────────────────────────────────────────────────────────
 

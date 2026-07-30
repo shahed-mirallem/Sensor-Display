@@ -4,9 +4,7 @@ from datetime import datetime
 
 STATE_COLORS = {
     "IDLE":    "#4f6ef7",
-    "OPENING": "#f59e0b",
-    "SHOWING": "#10b981",
-    "CLOSING": "#ef4444",
+    "PLAYING": "#f59e0b",
 }
 
 
