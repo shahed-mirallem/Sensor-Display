@@ -74,6 +74,7 @@ class DualStateMachine(_BaseStateMachine):
 
     def run(self):
         self._display.show_image(PIC1)
+        self._display.preload_video(OPENING_VID)
         logger.info("State machine started in IDLE (dual mode)")
         self._notify(IDLE, 0, False)
 
@@ -106,7 +107,7 @@ class DualStateMachine(_BaseStateMachine):
                     signal = 1
 
             last_signal = signal
-            time.sleep(0.05)
+            time.sleep(0.02)
 
     def _run_cycle(self, opening_first):
         """
@@ -121,6 +122,7 @@ class DualStateMachine(_BaseStateMachine):
         Returns IDLE    if the cycle ended with nobody on screen.
         """
         if opening_first:
+            self._display.preload_video(CLOSING_VID)  # may be needed the instant opening ends
             self._play_full(OPENING_VID)
             if self._sensor.get_signal() == 1:
                 self._display.show_image(PIC2)
@@ -131,6 +133,7 @@ class DualStateMachine(_BaseStateMachine):
             self._transition(OPENING, CLOSING, "person left during opening")
 
         while True:
+            self._display.preload_video(OPENING_VID)  # may be needed the instant closing ends
             self._play_full(CLOSING_VID)
             if self._sensor.get_signal() == 0:
                 self._display.show_image(PIC1)
@@ -139,6 +142,7 @@ class DualStateMachine(_BaseStateMachine):
 
             # Person had returned by the time closing finished → play opening
             self._transition(CLOSING, OPENING, "person present after closing")
+            self._display.preload_video(CLOSING_VID)  # may be needed the instant opening ends
             self._play_full(OPENING_VID)
             if self._sensor.get_signal() == 1:
                 self._display.show_image(PIC2)
@@ -153,6 +157,7 @@ class SingleStateMachine(_BaseStateMachine):
 
     def run(self):
         self._display.show_image(PIC1)
+        self._display.preload_video(OPENING_VID)
         logger.info("State machine started in IDLE (single mode)")
         self._notify(IDLE, 0, False)
 
@@ -172,11 +177,12 @@ class SingleStateMachine(_BaseStateMachine):
                 self._transition(IDLE, PLAYING, "person detected")
                 self._play_full(OPENING_VID)
                 self._display.show_image(PIC1)
+                self._display.preload_video(OPENING_VID)  # ready for the next detection
                 self._transition(PLAYING, IDLE, "video complete")
                 signal = self._sensor.get_signal()
 
             last_signal = signal
-            time.sleep(0.05)
+            time.sleep(0.02)
 
 
 def create_state_machine(display, sensor, status=None):

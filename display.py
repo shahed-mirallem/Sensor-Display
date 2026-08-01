@@ -11,6 +11,7 @@ class DisplayEngine:
     def __init__(self):
         self._screen = None
         self._image_cache = {}
+        self._preloaded = {}
 
     def init(self):
         # Position pygame window on the floor (secondary) monitor
@@ -48,15 +49,30 @@ class DisplayEngine:
         except Exception as e:
             logger.error(f"Failed to show image {path}: {e}")
 
+    def preload_video(self, path):
+        """
+        Open and start buffering a video in a paused state, ahead of time,
+        so play_video() can start it with no decode/open latency.
+        """
+        if path in self._preloaded or not os.path.exists(path):
+            return
+        try:
+            self._preloaded[path] = MediaPlayer(path, ff_opts={"out_fmt": "rgb24", "paused": True})
+        except Exception as e:
+            logger.error(f"Failed to preload video {path}: {e}")
+
     def play_video(self, path):
         if not os.path.exists(path):
             logger.error(f"Video file not found: {path}")
             return
 
-        player = None
+        player = self._preloaded.pop(path, None)
+        if player is not None:
+            player.set_pause(False)
 
         try:
-            player = MediaPlayer(path, ff_opts={"out_fmt": "rgb24"})
+            if player is None:
+                player = MediaPlayer(path, ff_opts={"out_fmt": "rgb24"})
             sw, sh = self._screen.get_size()
             clock = pygame.time.Clock()
 
@@ -121,4 +137,7 @@ class DisplayEngine:
         pygame.display.flip()
 
     def quit(self):
+        for player in self._preloaded.values():
+            player.close_player()
+        self._preloaded.clear()
         pygame.quit()
